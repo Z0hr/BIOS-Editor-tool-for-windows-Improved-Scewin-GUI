@@ -1,89 +1,96 @@
-# Vortex BIOS Editor v2.0.0
+# Vortex BIOS Editor
 
-A standalone Windows text editor for SCEWIN / BIOSSettings exports. Open a BIOS text export, search for settings, edit their choices or values, and save a full export or only the changed settings.
+I built this to make working with BIOS settings exports easier to review and repeat. It is a Windows app written in C with the Win32 API. Open an SCEWIN settings export, search for a setting, change its option or value, then save the full file or just the changes.
 
-Previous version: v1.5.2.
+**Current version: v2.2.0. Previous version: v2.1.0.**
 
-## Included default config
+[Download the current Windows EXE](Vortex_BIOS_Editor_v2.2.0_Prototype.exe) · [Read the C source](Vortex_BIOS_Editor_v2.2.0.c) · [Usage and config format](docs/USAGE.md)
 
-| Setting | Requested value |
-| --- | --- |
-| Opcache Control | Enabled |
-| Streaming Stores Control | Enabled |
-| IOMMU | Disabled |
-| DF Cstates | Disabled |
-| ACP Power Gating | Disabled |
+## Why I made this
 
-These exact names and choices were checked against the supplied ASRock, ASUS, Gigabyte, and MSI AMD exports. A motherboard brand alone does not guarantee that every BIOS exposes these settings. Missing settings or unavailable choices are skipped.
+I work with BIOS optimization through [VortexFPS](https://vortexfps.com). A settings export can contain thousands of entries. Finding the right setting is only part of the work. I also need to check its available choices, deal with duplicate names, and review exactly what changed before using the result in my workflow.
 
-The default uses `SINGLE` mode:
+I wanted a tool that made that process more consistent without hiding the changes from me. That meant searchable settings, reusable rules, manual editing, and undo all needed to work together. A config should skip a setting it cannot match rather than guess which entry I meant.
 
-- The first compatible entry with Auto gets the requested value. Later compatible entries with the same name are set to Auto, including any that were already explicitly enabled or disabled.
-- Entries without Auto all get the requested value. They do not consume the first Auto-capable entry's slot.
-- Entries with only Auto and Disabled all get Disabled for a disable request, or Auto for an enable request. Auto follows the firmware's behavior; it is not a guarantee of Enabled.
-- Unrelated settings keep their existing values.
+I use a version of this editor in my VortexFPS service workflow. This repository contains the public editor and a small example config. It is not the entire service version. The proprietary configurations I created for my service are kept private, along with some versions that contain them. The version gaps are intentional.
 
-## Use
+## What it does
 
-1. Extract the ZIP, then open `Vortex_BIOS_Editor_v2.0.0.exe`.
-2. Click **Open BIOS** and choose an exported BIOS settings `.txt` file.
-3. Edit settings manually, or click **Apply Config...** and choose **Default config (5 settings)**.
-4. Review the changes. **Undo Config** restores config changes while preserving later manual edits. **Undo All** restores the opened file's original values.
-5. Choose **Save Full** or **Changes Only**. Changes Only includes settings whose values differ from the opened export, so its count may be less than five.
+- Searches setting names, help text, current values, defaults, option labels, and option codes.
+- Edits option settings through a dropdown or quick buttons, and edits value settings directly.
+- Applies a default config or a custom config with exact names, preferred labels, and an optional fallback name.
+- Handles duplicate entries through SINGLE, FIRST, and ALL modes.
+- Supports Revert Selected, Undo Config, and Undo All. A later manual edit takes precedence over that setting's config undo snapshot.
+- Saves a full export or only the settings that differ from the opened file.
 
-The editor changes text files. It does not read or write live firmware. Firmware export/import tools are separate and are not included.
+The app edits text files. SCEWIN export and firmware import happen separately and are not included here.
 
-`config/default.txt` is editable. If it is missing, selecting Default config recreates it from the same five-rule text embedded in the EXE. This is the only bundled config. The program does not search for other configs automatically. The last applied config's results are written to `last_config_report.txt` beside the EXE when that folder is writable.
+## Problems I worked through
 
-## Create your own config
+### The same setting can appear more than once
 
-For a board-specific settings export, edit the opened file and choose **Changes Only** or **Save Full**.
+Applying the same value to every matching name is not always the behavior I want. I added SINGLE mode so the first compatible entry with Auto gets the requested value, while later compatible entries with Auto return to Auto. Entries without Auto and entries offering only Auto/Disabled have their own explicit handling.
 
-For a reusable rule config, make a text file with one rule per line and real tab characters between columns:
+I kept FIRST and ALL behavior intact rather than silently changing what an existing config means. Missing settings and unavailable choices are skipped. Auto follows the firmware's behavior, so it does not automatically mean Enabled.
 
-```text
-OPTION	Opcache Control	Enabled|Enable	SINGLE
-OPTION	IOMMU	Disabled|Disable	SINGLE
-```
+### A save has to finish before it counts as successful
 
-The columns are type, exact Setup Question name, target labels, and mode. `|` lists acceptable labels in preference order. Names and option labels are case-sensitive. Type and mode are case-insensitive. Lines starting with `#` are comments.
+Review and failure tests exposed cases where an export could report success after a zero-byte write, or lose the old destination before the new output finished. Another low-memory path could fall back to an original option line and leave two selected choices in the output.
 
-| Mode | Behavior |
-| --- | --- |
-| SINGLE | Apply the duplicate-handling policy described above. Options only. |
-| FIRST | Apply the first compatible entry other than an Enabled/Disabled-only entry, plus every Enabled/Disabled-only duplicate. Later Auto-capable duplicates keep their current values. |
-| ALL | Apply every compatible occurrence. |
+The newer writer uses one reusable buffer, handles partial writes, and writes a temporary file before replacing the destination. Rendering edited lines directly also removes the allocation fallback that caused the selection issue. I checked failure paths as well as normal output because a file that looks correct on one successful run does not prove the save logic is reliable.
 
-`FIRST` is the default when the mode column is omitted. `FIRST` and `ALL` keep their v1.5.2 behavior. `SINGLE` is new in v2.0.0 and explicitly resets later compatible Auto-capable duplicates to Auto.
+### Undo should still work when an allocation fails
 
-`VALUE` rules support FIRST or ALL and write the first target as a value. An optional fifth column gives one exact fallback setting name; it is used only if the primary name has no compatible occurrence. A malformed config is rejected before any rules are applied.
+A failed value restore used to discard the snapshot needed to retry it. The snapshot now stays until restoration succeeds. Document and config parsing also reject allocation failures instead of silently accepting incomplete results.
 
-Load your file through **Apply Config... > Choose custom config...**. Custom configs are read only when selected.
+### Fewer allocations do not always mean faster code
 
-## Build
+I tested a shared allocation arena for source lines. It reduced allocation count but made loading slower in the native benchmark, so it was discarded. The retained changes remove repeated string scans, prepare the search query once, and reduce allocations and write calls during export.
 
-The application is one C file with Win32 API calls and no third-party runtime dependencies. The included EXE is a stripped 64-bit Windows GUI build.
+That was a useful lesson for me: measure the actual operation, keep its output the same, and be willing to drop an optimization that does not help.
 
-Run `build_mingw.bat` with x86_64-w64-mingw32-gcc on PATH, or use:
+## Results and verification
+
+A direct native benchmark compared v2.0.0 and v2.2.0 using the same adapters and build flags. Seven interleaved runs per version used 15 loads, 21 exports, and 210 search passes per run.
+
+| Work | v2.0.0 | v2.2.0 | Reduction in time |
+| --- | ---: | ---: | ---: |
+| Load one document | 8.675 ms | 8.311 ms | 4.2% |
+| Full export | 5.780 ms | 2.658 ms | 54.0% |
+| Search workload | 574.645 ms | 378.285 ms | 34.2% |
+
+Export allocations fell from 26,230 to 1, and write calls fell from 26,230 to 14 on the same fixture. Retained tracked document payload stayed the same. These are native harness measurements using adapted Windows calls. They are not measured Windows speedups or gaming FPS gains.
+
+The v2.2.0 native suite passed 27,068 assertions under AddressSanitizer and UndefinedBehaviorSanitizer. Comparisons covered config parsing, vendor outputs, undo, search, and injected allocation and write failures. The Windows app and self-test also compiled with MinGW warnings treated as errors.
+
+I tested v2.2.0 on Windows and it worked well in my test. That is a successful user test, not a claim that every control, encoding, motherboard, or Windows installation has been covered. Full interactive checks and testing on stripped-down Windows installs remain separate work. See [verification details](docs/VERIFICATION.md).
+
+## Public version history
+
+| Version | Location | Main change |
+| --- | --- | --- |
+| 2.0.0 | [Source, EXE, config](versions/2.0.0) | Public five-rule config and SINGLE mode |
+| 2.1.0 | [Source, EXE, config](versions/2.1.0) | Buffered exports, failure recovery, stricter text handling, and faster search |
+| 2.2.0 | [Current source](Vortex_BIOS_Editor_v2.2.0.c) and [EXE](Vortex_BIOS_Editor_v2.2.0_Prototype.exe) | Fewer redundant string operations and allocation-size guards |
+
+Some intermediate and service-specific versions are omitted because they include proprietary configurations. The original public Python prototype remains in `z0hr_bioseditor_v11.py` for context. The current application is the C version.
+
+## Build and use
+
+The app is one C source file using the Win32 API. No additional application runtime dependency, background service, worker thread, or periodic polling was added. Search uses an edit-triggered 140 ms debounce timer.
+
+With MinGW-w64 GCC on PATH, run `build_mingw.bat`, or compile from the repository root:
 
 ```sh
-x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -municode -mwindows -static -s Vortex_BIOS_Editor_v2.0.0.c -o Vortex_BIOS_Editor_v2.0.0.exe -lcomctl32 -lcomdlg32 -lgdi32 -ldwmapi -lwbemuuid -lole32 -loleaut32 -luuid -lversion
+x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Werror -municode -mwindows -static -s Vortex_BIOS_Editor_v2.2.0.c -o Vortex_BIOS_Editor_v2.2.0_Prototype.exe -lcomctl32 -lcomdlg32 -lgdi32 -ldwmapi -lwbemuuid -lole32 -loleaut32 -luuid -lversion
 ```
 
-From an x64 Visual Studio Developer Command Prompt:
+Open the EXE, choose **Open BIOS**, make your edits or apply a config, review the result, then choose **Save Full** or **Changes Only**. The public default contains five rules. See [usage](docs/USAGE.md) for the exact behavior and custom config format.
 
-```bat
-cl /nologo /O2 /W4 /DUNICODE /D_UNICODE Vortex_BIOS_Editor_v2.0.0.c /Fe:Vortex_BIOS_Editor_v2.0.0.exe /link /SUBSYSTEM:WINDOWS user32.lib kernel32.lib comctl32.lib comdlg32.lib gdi32.lib
-```
+Keep an original export separately. Saving requires permission to create and replace files in the destination folder. A successful overwrite does not retain a backup, and the editor does not validate a value against the firmware's numeric range.
 
-The release was built with MinGW-w64 GCC 14.2.0. The MSVC command was not tested in this environment.
+## What I learned
 
-## Changes from v1.5.2
+This project connects the hardware work I do for VortexFPS with software I can inspect, test, and improve. The difficult parts were preserving file details, defining duplicate behavior clearly, and keeping undo and saving reliable when something fails.
 
-- Replace the previous bundled preset data and vendor menu with the five-setting default config.
-- Add SINGLE mode without changing the FIRST/ALL config format or behavior.
-- Rename the buttons to Apply Config and Undo Config; use Config in the change-origin column.
-- Keep manual editing, search, undo, full export, changes-only export, and input encoding handling.
-- Avoid an incompatible function-pointer cast when loading optional title-bar styling. That styling still skips when unavailable.
-
-No background worker or periodic polling was added. See `VALIDATION.md` for tests and the Windows manual checklist.
+It gave me practical experience with C memory ownership, Windows controls, parsing, file output, compatibility testing, and profiling. More than anything, it reinforced that changing code and proving the intended behavior stayed intact are two separate tasks.

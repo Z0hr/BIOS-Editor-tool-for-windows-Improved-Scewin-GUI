@@ -1,0 +1,11 @@
+# Vortex BIOS Editor v2.0.0 - default config
+# Five settings; exact Setup Question names and option labels.
+# Format: TYPE<TAB>name<TAB>target(s)<TAB>mode
+# SINGLE: first Auto-capable entry gets the target; later duplicates become Auto.
+# Entries without Auto all get the target. Auto/Disabled-only entries all use
+# Disabled for disable requests, or Auto for enable requests.
+OPTION	Opcache Control	Enabled|Enable	SINGLE
+OPTION	Streaming Stores Control	Enabled|Enable	SINGLE
+OPTION	IOMMU	Disabled|Disable	SINGLE
+OPTION	DF Cstates	Disabled|Disable	SINGLE
+OPTION	ACP Power Gating	Disabled|Disable	SINGLE
