@@ -8,7 +8,7 @@ I built this to make working with BIOS settings exports easier to review and rep
 
 ## Why I made this
 
-I work with BIOS optimization through [VortexFPS](https://vortexfps.com). A settings export can contain thousands of entries. Finding the right setting is only part of the work. I also need to check its available choices, deal with duplicate names, and review exactly what changed before using the result in my workflow.
+I offer a BIOS optimization service through [VortexFPS](https://vortexfps.com). A settings export can contain thousands of entries. Finding the right setting is only part of the work. I also need to check its available choices, deal with duplicate names, and review exactly what changed before using the result in my workflow.
 
 I wanted a tool that made that process more consistent without hiding the changes from me. That meant searchable settings, reusable rules, manual editing, and undo all needed to work together. A config should skip a setting it cannot match rather than guess which entry I meant.
 
